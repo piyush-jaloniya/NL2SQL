@@ -15,7 +15,7 @@ Powered by **Gemini 1.5 Flash** · **FastAPI** · **React** · **Redis** · **SQ
 
 Type *"Show top 10 customers by revenue last quarter"* — the engine converts it to SQL using Gemini 1.5 Flash, executes it against your database, and returns an interactive chart. No SQL required.
 
-**Features:** NL→SQL · Multi-turn refinement · Ambiguity clarification · SQL explainer · Query optimizer · Auto-charts · CSV/PNG export · Redis caching · JWT auth · Rate limiting · Encrypted credentials · Dialect awareness · Query Audit Log
+**Features:** NL→SQL · Multi-turn refinement · Ambiguity clarification · SQL explainer · Query optimizer · **Visual BI Explorer (Tableau-like)** · **Query Recommendations** · Auto-charts · CSV/PNG export · Redis caching · JWT auth · Rate limiting · Encrypted credentials · Dialect awareness · Query Audit Log
 
 ---
 
@@ -32,6 +32,7 @@ FastAPI Backend
   ├─ Gemini 1.5 Flash → SQL
   ├─ SQL validation (SELECT-only + injection block)
   ├─ Result cache (Redis)
+  ├─ **Type inference (Categorical/Measure)**
   └─ Execute on user's DB (SQLAlchemy)
        │                    │
   SQLite/Postgres         User's DB
@@ -143,7 +144,19 @@ Full docs at `http://localhost:8000/docs`
 | `POST /api/query/run-sql` | Manual SQL execution |
 | `POST /api/query/explain` | SQL → plain English |
 | `POST /api/query/optimize` | Performance suggestions |
+| `POST /api/query/recommendations` | AI-powered query suggestions |
 | `GET  /api/analytics/stats` | Usage stats |
+
+---
+
+## Visual BI Explorer (New!)
+
+The project now includes a **Tableau-inspired discovery interface** for deeper data analysis:
+
+- **Dimensions & Measures:** Automatic categorization of columns into categorical (dimensions) and numeric (measures).
+- **Show Me panel:** Dynamic chart recommendations (Bar, Line, Pie, Scatter, Table) based on selected axes.
+- **Interactive Filters:** Real-time client-side filtering by any categorical dimension.
+- **Drill-down:** Seamlessly refine queries by clicking on chart elements.
 
 ---
 

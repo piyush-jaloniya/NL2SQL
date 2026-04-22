@@ -18,7 +18,7 @@ The NL2SQL Query Engine is a full-stack application that enables users to query 
 
 Unlike prototype-only NL2SQL systems, this project emphasizes production viability through layered safeguards and modular architecture. The SQL execution pipeline combines prompt-level restrictions, regex blocking of destructive statements, Abstract Syntax Tree validation using sqlglot, schema-bound table checks for UNION exfiltration protection, automatic LIMIT injection, and request-level rate limiting. Redis is used for query and schema caching to reduce latency and repeated introspection overhead. Credential protection is implemented through Fernet-based encryption, and JWT authentication secures all sensitive endpoints.
 
-The system supports SQLite, PostgreSQL, and MySQL connections, and includes practical workflows such as ambiguity clarification, multi-turn query refinement, SQL explanation, optimization suggestions, query history auditing, and chart-based result visualization. A substantial automated test suite validates reliability, security behavior, and endpoint correctness. Overall, this project demonstrates that LLM-enabled database interfaces can be deployed responsibly when embedded inside explicit validation, control, and observability mechanisms.
+The system supports SQLite, PostgreSQL, and MySQL connections, and includes practical workflows such as ambiguity clarification, multi-turn query refinement, SQL explanation, optimization suggestions, **AI-powered query recommendations**, query history auditing, and **Tableau-like visual data discovery**. A substantial automated test suite validates reliability, security behavior, and endpoint correctness. Overall, this project demonstrates that LLM-enabled database interfaces can be deployed responsibly when embedded inside explicit validation, control, and observability mechanisms.
 
 ---
 
@@ -61,7 +61,7 @@ The implemented scope includes:
 - Manual SQL execution path with shared safety gates.
 - Support for SQLite, PostgreSQL, and MySQL.
 - JWT-authenticated API, encrypted stored credentials, Redis caching, and rate limiting.
-- Query history, analytics endpoints, and frontend visualizations.
+- Query history, analytics endpoints, **AI query recommendations**, and **interactive BI discovery view**.
 - Local and cloud deployment descriptors via Docker Compose and Render.
 
 Explicitly out of scope in the current version:
@@ -98,7 +98,7 @@ Real users often refine prior questions using follow-up language such as "now gr
 
 ## 2.5 Objective 5: Explainability for Non-Technical Users
 
-Generating SQL is insufficient if users cannot understand what was executed. This objective introduces explanatory responses and optimization hints to bridge model output with user trust. The expected outcome is transparent interaction where users can interpret, validate, and improve query logic.
+Generating SQL is insufficient if users cannot understand what was executed. This objective introduces explanatory responses, optimization hints, and **interactive discovery tools** to bridge model output with user trust. The expected outcome is transparent interaction where users can interpret, validate, and improve query logic.
 
 ## 2.6 Objective 6: Performance and Operational Stability
 
@@ -228,7 +228,8 @@ The current implementation does not train Logistic Regression, KNN, Decision Tre
 Two additional algorithmic components complement the LLM:
 
 1. **AST parser model (sqlglot):** structural parse and policy enforcement.
-2. **chart inference heuristic:** result-shape-based visual encoding selection.
+2. **Visual discovery engine:** Tableau-like field selection and chart suggestions.
+3. **Chart inference heuristic:** result-shape-based visual encoding selection.
 
 Together, these components form a hybrid AI-plus-rules architecture.
 
@@ -468,6 +469,7 @@ The query API implements distinct endpoints for:
 - run-sql,
 - explain,
 - optimize,
+- recommendations,
 - validate,
 - session clear.
 
@@ -520,7 +522,7 @@ The dashboard integrates input controls, SQL view, clarification modal, explain/
 
 ### 6.3.4 Result Rendering and Charting
 
-Result rendering supports table, stat card, and chart modes. ChartRenderer builds datasets dynamically and allows users to switch chart type and export PNG outputs.
+Result rendering supports table, stat card, chart, and **interactive BI explorer** modes. ChartRenderer builds datasets dynamically, while the **VisualExplorer** component allows Tableau-like field mapping and real-time filtering.
 
 ### 6.3.5 History and Analytics
 
