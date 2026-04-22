@@ -1,0 +1,23 @@
+# Development overrides — use with:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    volumes:
+      - ./backend/app:/app/app          # Hot-reload source
+      - ./backend/demo:/app/demo
+      - ./backend/tests:/app/tests
+    environment:
+      - DEBUG=true
+      - DATABASE_URL=sqlite+aiosqlite:///./nl2sql_dev.db
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --log-level debug
+
+  frontend:
+    build: {}
+    # In dev, run vite dev server directly instead:
+    # cd frontend && npm run dev
+    # The Docker frontend is only used for production-like testing
+    profiles: ["prod-test"]
