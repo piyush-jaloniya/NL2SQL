@@ -8,14 +8,20 @@ Functions:
   explain_sql()           SQL → plain-English clause-by-clause narration
   suggest_optimizations() SQL → list of performance improvement suggestions
 """
+
 import json
 import logging
 from typing import Optional
 
 from app.llm.gemini_client import generate_json, generate_text
 from app.llm.prompts import (
-    TEXT2SQL_PROMPT, CLARIFY_PROMPT, REFINE_PROMPT,
-    EXPLAIN_PROMPT, OPTIMIZE_PROMPT, RECOMMEND_PROMPT, SYSTEM_CONTEXT,
+    TEXT2SQL_PROMPT,
+    CLARIFY_PROMPT,
+    REFINE_PROMPT,
+    EXPLAIN_PROMPT,
+    OPTIMIZE_PROMPT,
+    RECOMMEND_PROMPT,
+    SYSTEM_CONTEXT,
 )
 from app.core.config import settings
 
@@ -23,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 
 # ── Shared helpers ────────────────────────────────────────────────────────────
+
 
 def _format_history(turns: list[dict]) -> str:
     """Convert conversation turns to a readable string for the prompt."""
@@ -50,6 +57,7 @@ def _validate_sql_response(result: dict) -> dict:
 
 
 # ── Primary: NL → SQL ─────────────────────────────────────────────────────────
+
 
 async def generate_sql(
     natural_query: str,
@@ -94,10 +102,12 @@ async def generate_sql(
         return validated
     except Exception as e:
         logger.error("generate_sql failed: %s", e)
-        raise RuntimeError(f"Failed to generate SQL: {e}")
+        # Preserve the upstream friendly error text so API layer can classify it.
+        raise RuntimeError(str(e))
 
 
 # ── Ambiguity resolution ──────────────────────────────────────────────────────
+
 
 async def clarify_and_generate(
     original_query: str,
@@ -126,10 +136,11 @@ async def clarify_and_generate(
         }
     except Exception as e:
         logger.error("clarify_and_generate failed: %s", e)
-        raise RuntimeError(f"Failed to generate SQL after clarification: {e}")
+        raise RuntimeError(str(e))
 
 
 # ── Multi-turn refinement ─────────────────────────────────────────────────────
+
 
 async def refine_query(
     refinement: str,
@@ -162,10 +173,11 @@ async def refine_query(
         }
     except Exception as e:
         logger.error("refine_query failed: %s", e)
-        raise RuntimeError(f"Failed to refine query: {e}")
+        raise RuntimeError(str(e))
 
 
 # ── SQL Explainer ─────────────────────────────────────────────────────────────
+
 
 async def explain_sql(sql: str, schema_context: str) -> str:
     """
@@ -184,6 +196,7 @@ async def explain_sql(sql: str, schema_context: str) -> str:
 
 
 # ── Query Optimiser ───────────────────────────────────────────────────────────
+
 
 async def suggest_optimizations(sql: str, schema_context: str) -> list[dict]:
     """

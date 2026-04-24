@@ -24,7 +24,24 @@ export default function useQuery() {
       store.setRateLimited(true, retryAfter);
       toast.error(`Rate limit reached — try again in ${retryAfter}s`);
     } else {
-      const msg = err.response?.data?.detail || 'Request failed';
+      const status = err.response?.status;
+      const retryAfter = parseInt(err.response?.headers?.['retry-after'] || '20', 10);
+      const raw = err.response?.data?.detail || 'Request failed';
+      const lower = String(raw).toLowerCase();
+
+      const isTransientLlm =
+        status === 503 ||
+        ((status === 502 || status === 500) &&
+          (lower.includes('high demand') ||
+            lower.includes('temporarily unavailable') ||
+            lower.includes('rate-limited') ||
+            lower.includes('out of quota') ||
+            lower.includes('quota')));
+
+      const msg = isTransientLlm
+        ? `AI service is busy right now. Please retry in about ${retryAfter}s, or use Open SQL editor for manual SQL.`
+        : raw;
+
       store.setError(msg);
       toast.error(msg);
     }

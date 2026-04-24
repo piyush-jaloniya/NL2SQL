@@ -29,6 +29,7 @@ PHASE 3 I14: /refine endpoint passes req.refinement to _schema_ctx() so
 PHASE 3 I22: Redundant POST /api/query/save endpoint removed.
   Use POST /api/history/{id}/save instead.
 """
+
 import logging
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
@@ -40,14 +41,35 @@ from app.core.config import settings
 from app.core.security import get_current_user
 from app.db.database import get_db, DBConnection, QueryHistory
 import app.db.database as _db_mod
-from app.services.schema_service import introspect_schema, schema_to_prompt_context, schema_to_prompt_context_smart
-from app.services.query_executor import validate_sql, execute_query_async, infer_chart_type
-from app.services.cache import get_cached_result, set_cached_result, check_rate_limit, get_rate_limit_remaining
+from app.services.schema_service import (
+    introspect_schema,
+    schema_to_prompt_context,
+    schema_to_prompt_context_smart,
+)
+from app.services.query_executor import (
+    validate_sql,
+    execute_query_async,
+    infer_chart_type,
+)
+from app.services.cache import (
+    get_cached_result,
+    set_cached_result,
+    check_rate_limit,
+    get_rate_limit_remaining,
+)
 from app.services.encryption import decrypt_credential
-from app.services.session_manager import get_or_create_session, append_turn, clear_session
+from app.services.session_manager import (
+    get_or_create_session,
+    append_turn,
+    clear_session,
+)
 from app.llm.text2sql import (
-    generate_sql, clarify_and_generate, refine_query,
-    explain_sql, suggest_optimizations, generate_recommendations
+    generate_sql,
+    clarify_and_generate,
+    refine_query,
+    explain_sql,
+    suggest_optimizations,
+    generate_recommendations,
 )
 
 router = APIRouter()
@@ -55,6 +77,7 @@ logger = logging.getLogger(__name__)
 
 
 # ── Request models ────────────────────────────────────────────────────────────
+
 
 class AskRequest(BaseModel):
     connection_id: int
@@ -66,7 +89,7 @@ class AskRequest(BaseModel):
 class ClarifyRequest(BaseModel):
     connection_id: int
     original_query: str = Field(..., min_length=1, max_length=settings.MAX_QUERY_LENGTH)
-    clarification: str  = Field(..., min_length=1, max_length=1000)
+    clarification: str = Field(..., min_length=1, max_length=1000)
     session_id: Optional[int] = None
 
 
@@ -98,13 +121,17 @@ class ValidateRequest(BaseModel):
 class ClearSessionRequest(BaseModel):
     session_id: int
 
+
 class RecommendRequest(BaseModel):
     connection_id: int
 
 
 # ── Shared helpers ────────────────────────────────────────────────────────────
 
-async def _get_conn_or_404(conn_id: int, user_id: int, db: AsyncSession) -> DBConnection:
+
+async def _get_conn_or_404(
+    conn_id: int, user_id: int, db: AsyncSession
+) -> DBConnection:
     result = await db.execute(
         select(DBConnection).where(
             DBConnection.id == conn_id,
@@ -120,12 +147,14 @@ async def _get_conn_or_404(conn_id: int, user_id: int, db: AsyncSession) -> DBCo
 
 def _conn_dict(conn: DBConnection) -> dict:
     return {
-        "db_type":            conn.db_type,
-        "host":               conn.host,
-        "port":               conn.port,
-        "database_name":      conn.database_name,
-        "username":           conn.username,
-        "decrypted_password": decrypt_credential(conn.encrypted_password) if conn.encrypted_password else "",
+        "db_type": conn.db_type,
+        "host": conn.host,
+        "port": conn.port,
+        "database_name": conn.database_name,
+        "username": conn.username,
+        "decrypted_password": decrypt_credential(conn.encrypted_password)
+        if conn.encrypted_password
+        else "",
     }
 
 
@@ -138,20 +167,26 @@ async def _check_rate(user_id: int) -> int:
             status_code=429,
             detail=f"Rate limit exceeded ({settings.RATE_LIMIT_PER_MINUTE} queries/min). Wait a moment.",
             headers={
-                "X-RateLimit-Limit":     str(settings.RATE_LIMIT_PER_MINUTE),
+                "X-RateLimit-Limit": str(settings.RATE_LIMIT_PER_MINUTE),
                 "X-RateLimit-Remaining": "0",
-                "Retry-After":           "60",
+                "Retry-After": "60",
             },
         )
     # PHASE 2 H2: Return count so caller can include remaining in response headers
     return count
 
 
-async def _schema_ctx(conn_id: int, conn_dict: dict, query: str = "") -> tuple[dict, str]:
+async def _schema_ctx(
+    conn_id: int, conn_dict: dict, query: str = ""
+) -> tuple[dict, str]:
     """Fetch schema (cache-first) and build LLM context string."""
     schema = await introspect_schema(conn_id, conn_dict)
     dialect = conn_dict.get("db_type", "")
-    ctx = schema_to_prompt_context_smart(schema, query, dialect=dialect) if query else schema_to_prompt_context(schema, dialect=dialect)
+    ctx = (
+        schema_to_prompt_context_smart(schema, query, dialect=dialect)
+        if query
+        else schema_to_prompt_context(schema, dialect=dialect)
+    )
     return schema, ctx
 
 
@@ -162,11 +197,37 @@ def _result_summary(cols: list, rows: list) -> str:
     return f"{len(rows)} rows — sample: {str(sample)[:100]}"
 
 
+def _llm_http_exception(err: Exception) -> HTTPException:
+    """Map LLM failures to useful HTTP responses for the frontend."""
+    message = str(err).strip() or "AI service error"
+    lower = message.lower()
+
+    transient_markers = (
+        "high demand",
+        "temporarily unavailable",
+        "rate-limited",
+        "out of quota",
+        "quota",
+        "resource exhausted",
+        "try again later",
+        "503",
+    )
+    if any(marker in lower for marker in transient_markers):
+        return HTTPException(
+            status_code=503,
+            detail=message,
+            headers={"Retry-After": "20"},
+        )
+
+    return HTTPException(status_code=502, detail=message)
+
+
 # ── Background-task-safe DB writers ──────────────────────────────────────────
 # PHASE 1 FIX C1: These functions create their own sessions.
 # FastAPI BackgroundTasks run after the response is sent, at which point the
 # request-scoped DB session (from Depends(get_db)) is already closed.
 # Passing that closed session to a background task causes InvalidRequestError.
+
 
 async def _persist_history(
     uid: int,
@@ -217,6 +278,7 @@ async def _append_turn_bg(
 
 # ── Core execute helper ───────────────────────────────────────────────────────
 
+
 async def _run(
     sql: Optional[str],
     cd: dict,
@@ -250,22 +312,23 @@ async def _run(
 
     chart = infer_chart_type(ex["columns"], ex["rows"])
     return {
-        "status":      "success",
-        "sql":         safe,
+        "status": "success",
+        "sql": safe,
         "explanation": explanation,
-        "confidence":  round(confidence, 2),
-        "columns":     ex["columns"],
+        "confidence": round(confidence, 2),
+        "columns": ex["columns"],
         "column_types": ex.get("column_types", []),
-        "rows":        ex["rows"],
-        "row_count":   ex["row_count"],
+        "rows": ex["rows"],
+        "row_count": ex["row_count"],
         "duration_ms": ex["duration_ms"],
-        "truncated":   ex["truncated"],
-        "chart_type":  chart,
-        "cached":      False,
+        "truncated": ex["truncated"],
+        "chart_type": chart,
+        "cached": False,
     }
 
 
 # ── POST /ask ─────────────────────────────────────────────────────────────────
+
 
 @router.post("/ask")
 async def ask(
@@ -278,42 +341,66 @@ async def ask(
     await _check_rate(uid)
 
     conn = await _get_conn_or_404(req.connection_id, uid, db)
-    cd   = _conn_dict(conn)
+    cd = _conn_dict(conn)
 
     # PHASE 3 I14: Pass query to schema_ctx for smart table ranking
     schema, sctx = await _schema_ctx(req.connection_id, cd, req.natural_query)
     allowed_tables = set(schema.get("tables", {}).keys())
 
-    sess_id, history = await get_or_create_session(db, uid, req.connection_id, req.session_id)
+    sess_id, history = await get_or_create_session(
+        db, uid, req.connection_id, req.session_id
+    )
 
     try:
         llm = await generate_sql(req.natural_query, sctx, history)
     except RuntimeError as e:
         # PHASE 2 H5: Record LLM failures to history
         # Persist inline — FastAPI does NOT run BackgroundTasks on HTTPException
-        await _persist_history(uid, req.connection_id, req.natural_query,
-                               None, None, None, "error", str(e), None)
-        raise HTTPException(status_code=502, detail=str(e))
+        await _persist_history(
+            uid,
+            req.connection_id,
+            req.natural_query,
+            None,
+            None,
+            None,
+            "error",
+            str(e),
+            None,
+        )
+        raise _llm_http_exception(e)
 
     if llm["is_ambiguous"]:
         return {
-            "status":                  "needs_clarification",
-            "clarification_question":  llm["clarification_question"],
-            "explanation":             llm["explanation"],
-            "original_query":          req.natural_query,
-            "session_id":              sess_id,
+            "status": "needs_clarification",
+            "clarification_question": llm["clarification_question"],
+            "explanation": llm["explanation"],
+            "original_query": req.natural_query,
+            "session_id": sess_id,
         }
 
     try:
         resp = await _run(
-            llm["sql"], cd, req.connection_id, req.natural_query,
-            llm["explanation"], llm["confidence"],
+            llm["sql"],
+            cd,
+            req.connection_id,
+            req.natural_query,
+            llm["explanation"],
+            llm["confidence"],
             allowed_tables=allowed_tables,
         )
     except HTTPException as e:
         # PHASE 2 H5: Record SQL validation / execution errors
-        await _persist_history(uid, req.connection_id, req.natural_query,
-                               llm.get("sql"), None, None, "error", e.detail, None)
+        await _persist_history(
+            uid,
+            req.connection_id,
+            req.natural_query,
+            llm.get("sql"),
+            None,
+            None,
+            "error",
+            e.detail,
+            None,
+        )
         raise
 
     resp["session_id"] = sess_id
@@ -322,14 +409,23 @@ async def ask(
     # PHASE 1 C1: All background tasks use standalone sessions
     bg.add_task(set_cached_result, req.connection_id, resp["sql"], resp)
     bg.add_task(
-        _persist_history, uid, req.connection_id, req.natural_query,
-        resp["sql"], resp["row_count"], resp["duration_ms"], "success", None, resp["chart_type"],
+        _persist_history,
+        uid,
+        req.connection_id,
+        req.natural_query,
+        resp["sql"],
+        resp["row_count"],
+        resp["duration_ms"],
+        "success",
+        None,
+        resp["chart_type"],
     )
     bg.add_task(_append_turn_bg, sess_id, req.natural_query, resp["sql"], summary)
     return resp
 
 
 # ── POST /clarify ─────────────────────────────────────────────────────────────
+
 
 @router.post("/clarify")
 async def clarify(
@@ -342,7 +438,7 @@ async def clarify(
     await _check_rate(uid)
 
     conn = await _get_conn_or_404(req.connection_id, uid, db)
-    cd   = _conn_dict(conn)
+    cd = _conn_dict(conn)
 
     schema, sctx = await _schema_ctx(req.connection_id, cd, req.original_query)
     allowed_tables = set(schema.get("tables", {}).keys())
@@ -352,23 +448,46 @@ async def clarify(
     try:
         llm = await clarify_and_generate(req.original_query, req.clarification, sctx)
     except RuntimeError as e:
-        await _persist_history(uid, req.connection_id, req.original_query,
-                               None, None, None, "error", str(e), None)
-        raise HTTPException(status_code=502, detail=str(e))
+        await _persist_history(
+            uid,
+            req.connection_id,
+            req.original_query,
+            None,
+            None,
+            None,
+            "error",
+            str(e),
+            None,
+        )
+        raise _llm_http_exception(e)
 
     if not llm.get("sql"):
-        raise HTTPException(status_code=400, detail="Could not generate SQL after clarification.")
+        raise HTTPException(
+            status_code=400, detail="Could not generate SQL after clarification."
+        )
 
     try:
         resp = await _run(
-            llm["sql"], cd, req.connection_id,
+            llm["sql"],
+            cd,
+            req.connection_id,
             f"{req.original_query} [{req.clarification}]",
-            llm["explanation"], llm["confidence"],
+            llm["explanation"],
+            llm["confidence"],
             allowed_tables=allowed_tables,
         )
     except HTTPException as e:
-        await _persist_history(uid, req.connection_id, req.original_query,
-                               llm.get("sql"), None, None, "error", e.detail, None)
+        await _persist_history(
+            uid,
+            req.connection_id,
+            req.original_query,
+            llm.get("sql"),
+            None,
+            None,
+            "error",
+            e.detail,
+            None,
+        )
         raise
 
     resp["session_id"] = sess_id
@@ -376,15 +495,23 @@ async def clarify(
 
     bg.add_task(set_cached_result, req.connection_id, resp["sql"], resp)
     bg.add_task(
-        _persist_history, uid, req.connection_id,
+        _persist_history,
+        uid,
+        req.connection_id,
         f"{req.original_query} (clarified: {req.clarification})",
-        resp["sql"], resp["row_count"], resp["duration_ms"], "success", None, resp["chart_type"],
+        resp["sql"],
+        resp["row_count"],
+        resp["duration_ms"],
+        "success",
+        None,
+        resp["chart_type"],
     )
     bg.add_task(_append_turn_bg, sess_id, req.original_query, resp["sql"], summary)
     return resp
 
 
 # ── POST /refine ──────────────────────────────────────────────────────────────
+
 
 @router.post("/refine")
 async def refine(
@@ -397,13 +524,15 @@ async def refine(
     await _check_rate(uid)
 
     conn = await _get_conn_or_404(req.connection_id, uid, db)
-    cd   = _conn_dict(conn)
+    cd = _conn_dict(conn)
 
     # PHASE 3 I14: Pass refinement text for smart schema ranking
     schema, sctx = await _schema_ctx(req.connection_id, cd, req.refinement)
     allowed_tables = set(schema.get("tables", {}).keys())
 
-    sess_id, history = await get_or_create_session(db, uid, req.connection_id, req.session_id)
+    sess_id, history = await get_or_create_session(
+        db, uid, req.connection_id, req.session_id
+    )
 
     if not history:
         raise HTTPException(
@@ -414,19 +543,41 @@ async def refine(
     try:
         llm = await refine_query(req.refinement, sctx, history)
     except RuntimeError as e:
-        await _persist_history(uid, req.connection_id, f"[refine] {req.refinement}",
-                               None, None, None, "error", str(e), None)
-        raise HTTPException(status_code=502, detail=str(e))
+        await _persist_history(
+            uid,
+            req.connection_id,
+            f"[refine] {req.refinement}",
+            None,
+            None,
+            None,
+            "error",
+            str(e),
+            None,
+        )
+        raise _llm_http_exception(e)
 
     try:
         resp = await _run(
-            llm["sql"], cd, req.connection_id, req.refinement,
-            llm["explanation"], llm["confidence"],
+            llm["sql"],
+            cd,
+            req.connection_id,
+            req.refinement,
+            llm["explanation"],
+            llm["confidence"],
             allowed_tables=allowed_tables,
         )
     except HTTPException as e:
-        await _persist_history(uid, req.connection_id, f"[refine] {req.refinement}",
-                               llm.get("sql"), None, None, "error", e.detail, None)
+        await _persist_history(
+            uid,
+            req.connection_id,
+            f"[refine] {req.refinement}",
+            llm.get("sql"),
+            None,
+            None,
+            "error",
+            e.detail,
+            None,
+        )
         raise
 
     resp["session_id"] = sess_id
@@ -434,15 +585,23 @@ async def refine(
 
     bg.add_task(set_cached_result, req.connection_id, resp["sql"], resp)
     bg.add_task(
-        _persist_history, uid, req.connection_id,
-        f"[refine] {req.refinement}", resp["sql"],
-        resp["row_count"], resp["duration_ms"], "success", None, resp["chart_type"],
+        _persist_history,
+        uid,
+        req.connection_id,
+        f"[refine] {req.refinement}",
+        resp["sql"],
+        resp["row_count"],
+        resp["duration_ms"],
+        "success",
+        None,
+        resp["chart_type"],
     )
     bg.add_task(_append_turn_bg, sess_id, req.refinement, resp["sql"], summary)
     return resp
 
 
 # ── POST /run-sql ─────────────────────────────────────────────────────────────
+
 
 @router.post("/run-sql")
 async def run_sql(
@@ -455,7 +614,7 @@ async def run_sql(
     await _check_rate(uid)
 
     conn = await _get_conn_or_404(req.connection_id, uid, db)
-    cd   = _conn_dict(conn)
+    cd = _conn_dict(conn)
 
     v = validate_sql(req.sql, dialect=cd.get("db_type"))
     if not v["valid"]:
@@ -466,31 +625,51 @@ async def run_sql(
     except RuntimeError as e:
         # Persist error inline — FastAPI does NOT run BackgroundTasks when
         # HTTPException is raised, so we must await this directly.
-        await _persist_history(uid, req.connection_id, "[manual SQL]",
-                               v["safe_sql"], None, None, "error", str(e), None, True)
+        await _persist_history(
+            uid,
+            req.connection_id,
+            "[manual SQL]",
+            v["safe_sql"],
+            None,
+            None,
+            "error",
+            str(e),
+            None,
+            True,
+        )
         raise HTTPException(status_code=400, detail=str(e))
 
     chart = infer_chart_type(ex["columns"], ex["rows"])
     bg.add_task(
-        _persist_history, uid, req.connection_id, "[manual SQL]",
-        v["safe_sql"], ex["row_count"], ex["duration_ms"], "success", None, chart, True,
+        _persist_history,
+        uid,
+        req.connection_id,
+        "[manual SQL]",
+        v["safe_sql"],
+        ex["row_count"],
+        ex["duration_ms"],
+        "success",
+        None,
+        chart,
+        True,
     )
     return {
-        "status":      "success",
-        "sql":         v["safe_sql"],
+        "status": "success",
+        "sql": v["safe_sql"],
         "explanation": "Manual SQL.",
-        "columns":     ex["columns"],
+        "columns": ex["columns"],
         "column_types": ex.get("column_types", []),
-        "rows":        ex["rows"],
-        "row_count":   ex["row_count"],
+        "rows": ex["rows"],
+        "row_count": ex["row_count"],
         "duration_ms": ex["duration_ms"],
-        "truncated":   ex["truncated"],
-        "chart_type":  chart,
-        "cached":      False,
+        "truncated": ex["truncated"],
+        "chart_type": chart,
+        "cached": False,
     }
 
 
 # ── POST /explain ─────────────────────────────────────────────────────────────
+
 
 @router.post("/explain")
 async def explain(
@@ -503,11 +682,12 @@ async def explain(
     try:
         narration = await explain_sql(req.sql, sctx)
     except RuntimeError as e:
-        raise HTTPException(status_code=502, detail=str(e))
+        raise _llm_http_exception(e)
     return {"explanation": narration}
 
 
 # ── POST /optimize ────────────────────────────────────────────────────────────
+
 
 @router.post("/optimize")
 async def optimize(
@@ -523,6 +703,7 @@ async def optimize(
 
 # ── POST /validate ────────────────────────────────────────────────────────────
 
+
 @router.post("/validate")
 async def validate(req: ValidateRequest, cu=Depends(get_current_user)):
     """Safety-check SQL without executing."""
@@ -531,6 +712,7 @@ async def validate(req: ValidateRequest, cu=Depends(get_current_user)):
 
 
 # ── POST /recommendations ───────────────────────────────────────────────────
+
 
 @router.post("/recommendations")
 async def recommendations(
@@ -543,11 +725,12 @@ async def recommendations(
     try:
         recs = await generate_recommendations(sctx)
     except RuntimeError as e:
-        raise HTTPException(status_code=502, detail=str(e))
+        raise _llm_http_exception(e)
     return {"recommendations": recs}
 
 
 # ── DELETE /session ───────────────────────────────────────────────────────────
+
 
 @router.delete("/session/{session_id}", status_code=204)
 async def delete_session(
@@ -563,12 +746,20 @@ async def delete_session(
 
 # ── GET /status ───────────────────────────────────────────────────────────────
 
+
 @router.get("/status")
 async def status_check(cu=Depends(get_current_user)):
     return {
-        "status":             "ready" if settings.GEMINI_API_KEY else "degraded",
-        "phase":              6,
-        "gemini_configured":  bool(settings.GEMINI_API_KEY),
-        "model":              settings.GEMINI_MODEL,
-        "endpoints":          ["/ask", "/clarify", "/refine", "/run-sql", "/explain", "/optimize"],
+        "status": "ready" if settings.GEMINI_API_KEY else "degraded",
+        "phase": 6,
+        "gemini_configured": bool(settings.GEMINI_API_KEY),
+        "model": settings.GEMINI_MODEL,
+        "endpoints": [
+            "/ask",
+            "/clarify",
+            "/refine",
+            "/run-sql",
+            "/explain",
+            "/optimize",
+        ],
     }
