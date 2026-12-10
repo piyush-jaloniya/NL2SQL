@@ -17,6 +17,14 @@ Type *"Show top 10 customers by revenue last quarter"* — the engine converts i
 
 **Features:** NL→SQL · Multi-turn refinement · Ambiguity clarification · SQL explainer · Query optimizer · **Visual BI Explorer (Tableau-like)** · **Query Recommendations** · Auto-charts · CSV/PNG export · Redis caching · JWT auth · Rate limiting · Encrypted credentials · Dialect awareness · Query Audit Log
 
+## Example query
+
+“Which countries generated the most revenue?”
+
+![NL2SQL workspace showing the question, its SQL query, and a bar chart ranking Canada, Germany, and Brazil by invoice revenue](docs/images/nl2sql-query-demo.jpg)
+
+The screenshot shows a demo SQL response executed against the bundled Chinook SQLite database. The chart ranks countries by total invoice revenue.
+
 ---
 
 ## Architecture
