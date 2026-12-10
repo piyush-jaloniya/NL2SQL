@@ -23,7 +23,18 @@ Type *"Show top 10 customers by revenue last quarter"* — the engine converts i
 
 ![NL2SQL workspace showing the question, its SQL query, and a bar chart ranking Canada, Germany, and Brazil by invoice revenue](docs/images/nl2sql-query-demo.jpg)
 
-The screenshot shows a demo SQL response executed against the bundled Chinook SQLite database. The chart ranks countries by total invoice revenue.
+The screenshot shows a demo SQL response executed against the bundled Chinook SQLite database.
+
+```sql
+SELECT
+  BillingCountry AS country,
+  ROUND(SUM(Total), 2) AS revenue
+FROM Invoice
+GROUP BY BillingCountry
+ORDER BY revenue DESC;
+```
+
+Canada leads the sample with 5.94 in invoice revenue, followed by Germany (3.96) and Brazil (1.98).
 
 ---
 
