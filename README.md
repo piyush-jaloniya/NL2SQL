@@ -4,7 +4,7 @@
 
 Powered by **Gemini 1.5 Flash** · **FastAPI** · **React** · **Redis** · **SQLAlchemy**
 
-[![CI](https://github.com/yourusername/nl2sql/actions/workflows/ci.yml/badge.svg)](https://github.com/yourusername/nl2sql/actions)
+[![CI](https://github.com/piyush-jaloniya/NL2SQL/actions/workflows/ci.yml/badge.svg)](https://github.com/piyush-jaloniya/NL2SQL/actions)
 ![Python](https://img.shields.io/badge/Python-3.12-blue)
 ![React](https://img.shields.io/badge/React-18-61dafb)
 ![Tests](https://img.shields.io/badge/tests-106%20passing-brightgreen)
@@ -45,7 +45,7 @@ FastAPI Backend
 
 ```bash
 # 1. Clone
-git clone https://github.com/yourusername/nl2sql.git && cd nl2sql
+git clone https://github.com/piyush-jaloniya/NL2SQL.git && cd NL2SQL
 
 # 2. Configure backend
 cp backend/.env.example backend/.env
