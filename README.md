@@ -6,8 +6,8 @@ Powered by **Gemini 1.5 Flash** · **FastAPI** · **React** · **Redis** · **SQ
 
 [![CI](https://github.com/piyush-jaloniya/NL2SQL/actions/workflows/ci.yml/badge.svg)](https://github.com/piyush-jaloniya/NL2SQL/actions)
 ![Python](https://img.shields.io/badge/Python-3.12-blue)
-![React](https://img.shields.io/badge/React-18-61dafb)
-![Tests](https://img.shields.io/badge/tests-106%20passing-brightgreen)
+![React](https://img.shields.io/badge/React-19-61dafb)
+[![Tests](https://img.shields.io/badge/tests-166%20passed-brightgreen)](https://github.com/piyush-jaloniya/NL2SQL/actions/runs/48519842026)
 
 ---
 
@@ -133,14 +133,14 @@ pytest tests/test_auth.py -v
 
 # Full suite
 pytest tests/ --ignore=tests/test_golden_queries.py -q
-# → 106 passed, 20 skipped
+# → 166 passed
 ```
 
 | File | Tests | Covers |
 |---|---|---|
 | test_sql_validation | 22 | SELECT/block/LIMIT/chart inference |
-| test_schema_service | 17 | Introspection, URL builder, context |
-| test_query_executor | 29 | Execution, limits, 17 injection patterns |
+| test_schema_service | 18 | Introspection, URL builder, context |
+| test_query_executor | 33 | Execution, limits, 17 injection patterns |
 | test_auth | 16 | Register, login, JWT, refresh |
 | test_phase5_advanced | 17 | Smart trimming, FK propagation, sessions |
 | test_golden_queries | 20 | E2E NL→SQL (needs `GEMINI_API_KEY`) |
